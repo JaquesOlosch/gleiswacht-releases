@@ -1,0 +1,28 @@
+name: Windows-Test
+# Startet die Windows-Version einer Veröffentlichung und lädt Menü, erstes und letztes Level.
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { required: true }
+permissions:
+  contents: read
+jobs:
+  start:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        args: ["--headless", "--rendering-driver d3d12", ""]
+    steps:
+      - shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}", ARGS: "${{ matrix.args }}" }
+        run: |
+          gh release download $env:TAG -R $env:GITHUB_REPOSITORY -p '*Windows*'
+          Expand-Archive Gleiswacht-Windows-x64.zip .
+          $list = @(); if ($env:ARGS) { $list += $env:ARGS.Split(' ') }; $list += '--','selbsttest'
+          $p = Start-Process Gleiswacht/Gleiswacht.exe -ArgumentList $list -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          $done = $p.WaitForExit(600000); if (-not $done) { $p.Kill() }
+          Get-Content out.txt, err.txt | Select-Object -First 60
+          if (-not $done -or -not (Select-String -Path out.txt -Pattern 'Selbsttest 99' -Quiet)) { exit 1 }
+          exit 0
