@@ -26,3 +26,36 @@ jobs:
           Get-Content out.txt, err.txt | Select-Object -First 60
           if (-not $done -or -not (Select-String -Path out.txt -Pattern 'Selbsttest 99' -Quiet)) { exit 1 }
           exit 0
+  # Tauscht Version 1.1.0 gegen die neue aus, während die alte noch läuft (scripts/updater.gd im Spiel).
+  austausch:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}" }
+        run: |
+          foreach ($v in @(@('v1.1.0','alt ä'), @($env:TAG,'neu'))) {
+            gh release download $v[0] -R $env:GITHUB_REPOSITORY -p '*Windows*' -D "zip-$($v[1])"
+            Expand-Archive "zip-$($v[1])/Gleiswacht-Windows-x64.zip" $v[1]
+          }
+          $alt = (Resolve-Path 'alt ä/Gleiswacht').Path; $neu = (Resolve-Path 'neu/Gleiswacht').Path
+          Set-Content "$alt/urlaub.txt" 'meins'
+          $spiel = Start-Process "$alt/Gleiswacht.exe" -ArgumentList '--headless' -PassThru
+          Start-Sleep 5
+          if ($spiel.HasExited) { 'Altes Spiel läuft nicht'; exit 1 }
+          $tausch = Start-Process "$neu/Gleiswacht.exe" -ArgumentList '--headless','--','installiere',"`"$alt\Gleiswacht.exe`"",$spiel.Id -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          Start-Sleep 8
+          "Wartet auf das alte Spiel: $(-not $tausch.HasExited)"
+          $spiel.Kill()
+          if (-not $tausch.WaitForExit(90000)) { 'Austausch hängt'; $tausch.Kill(); exit 1 }
+          Get-Content out.txt, err.txt | Select-Object -First 30
+          Get-ChildItem $alt | Format-Table Name, Length
+          $gut = $true
+          foreach ($f in 'Gleiswacht.exe','Gleiswacht.pck','Lizenzen.txt') { if ((Get-FileHash "$alt/$f").Hash -ne (Get-FileHash "$neu/$f").Hash) { "Nicht ersetzt: $f"; $gut = $false } }
+          if ((Get-ChildItem $alt).Count -ne 4) { 'Falsche Anzahl Dateien'; $gut = $false }
+          Start-Sleep 3
+          $lauf = Get-CimInstance Win32_Process -Filter "Name='Gleiswacht.exe'"
+          $lauf | Format-List CommandLine
+          if (-not ($lauf.CommandLine -match 'aktualisiert')) { 'Neues Spiel wurde nicht gestartet (oder endete ohne Grafikkarte)' ; $gut = $false }
+          if (-not $gut) { exit 1 }
+          exit 0
