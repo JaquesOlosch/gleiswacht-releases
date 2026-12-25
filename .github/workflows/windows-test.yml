@@ -45,7 +45,7 @@ jobs:
           if ($spiel.HasExited) { 'Altes Spiel läuft nicht'; exit 1 }
           $tausch = Start-Process "$neu/Gleiswacht.exe" -ArgumentList '--headless','--','installiere',"`"$alt\Gleiswacht.exe`"",$spiel.Id -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
           Start-Sleep 8
-          "Wartet auf das alte Spiel: $(-not $tausch.HasExited)"
+          if ($tausch.HasExited) { 'Hat nicht auf das alte Spiel gewartet'; exit 1 }
           $spiel.Kill()
           if (-not $tausch.WaitForExit(90000)) { 'Austausch hängt'; $tausch.Kill(); exit 1 }
           Get-Content out.txt, err.txt | Select-Object -First 30
