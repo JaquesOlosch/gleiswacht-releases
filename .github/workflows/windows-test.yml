@@ -59,3 +59,33 @@ jobs:
           if (-not ($lauf.CommandLine -match 'aktualisiert')) { 'Neues Spiel wurde nicht gestartet (oder endete ohne Grafikkarte)' ; $gut = $false }
           if (-not $gut) { exit 1 }
           exit 0
+  # Startet wie ein Spieler, misst das Fenster und macht ein Bildschirmfoto: keine Fensterleiste, keine Taskleiste.
+  vollbild:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.tag }}" }
+        run: |
+          gh release download $env:TAG -R $env:GITHUB_REPOSITORY -p '*Windows*'
+          Expand-Archive Gleiswacht-Windows-x64.zip .
+          # Einstellungen, wie 1.2 sie hinterlassen hat: Vollbild aus
+          $d = "$env:APPDATA/Godot/app_userdata/Gleiswacht"; New-Item -ItemType Directory -Force $d | Out-Null
+          Set-Content "$d/save_einstellungen.cfg" "[einstellungen]`n`nvollbild=false`nupdates=false"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type 'using System; using System.Runtime.InteropServices; public class W { public struct R { public int L, T, Rr, B; } [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i); }'
+          [W]::SetProcessDPIAware() | Out-Null
+          $p = Start-Process Gleiswacht/Gleiswacht.exe -PassThru
+          Start-Sleep 90
+          $p.Refresh(); $r = New-Object W+R; [W]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+          $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $leiste = ([W]::GetWindowLong($p.MainWindowHandle, -16) -band 0xC00000) -eq 0xC00000
+          "Fenster $($r.L),$($r.T) bis $($r.Rr),$($r.B), Bildschirm $($s.Width)x$($s.Height), Fensterleiste: $leiste"
+          $b = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+          [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$pwd/bild.png")
+          $p.Kill()
+          if ($leiste -or $r.L -gt 0 -or $r.T -gt 0 -or $r.Rr -lt $s.Width -or $r.B -lt $s.Height) { exit 1 }
+          exit 0
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: bild, path: bild.png }
